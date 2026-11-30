@@ -394,7 +394,7 @@ class UrdfWriter:
 
         for key, item in modules_dict.items():
 
-            module_position = key
+            module_position = int(item['position'])
 
             try:
                 ordered_chain[module_position - 1] = item

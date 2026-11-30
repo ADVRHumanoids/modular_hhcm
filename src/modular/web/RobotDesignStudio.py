@@ -716,7 +716,11 @@ def get_resources_meshes_file(path):
 
     resources_paths = []
     for res_path in writer.resource_finder.resources_paths:
-        resources_paths += [writer.resource_finder.find_resource_absolute_path('', res_path)]
+        try:
+            resources_paths += [writer.resource_finder.find_resource_absolute_path('', res_path)]
+        except RuntimeError:
+            # External resource not installed (e.g. dagana_urdf): its meshes cannot be served.
+            continue
 
     for res_path in resources_paths:
         try:
