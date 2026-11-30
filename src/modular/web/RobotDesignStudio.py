@@ -840,7 +840,10 @@ def getModelModules():
         if len(ids)==0:
             filtered_module_map = module_map  # if no ids are provided, return all modules
         else:
-            filtered_module_map = {key: module_map[key] for key in ids}  # filter modules by ids
+            # ids can be meshes or connectors of a module (e.g. mobile_base_con1): mapped to it as in
+            # select_module_from_name
+            mesh_to_module = get_writer(sid).mesh_to_module_map
+            filtered_module_map = {key: module_map[mesh_to_module.get(key, key)] for key in ids}
 
         return Response(
             response=json.dumps(filtered_module_map),
