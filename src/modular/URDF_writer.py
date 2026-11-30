@@ -3027,7 +3027,8 @@ class UrdfWriter:
         gazebo_out.close()
 
         # write the URDF
-        string_urdf_xbot = self.process_urdf(xacro_mappings={'gazebo_urdf': 'false', 'velodyne': 'false', 'realsense': 'false', 'ultrasound': 'false'})
+        # imu: the IMU link is the frame of the IMU readings (FAST-LIO, the IMU device)
+        string_urdf_xbot = self.process_urdf(xacro_mappings={'gazebo_urdf': 'false', 'velodyne': 'false', 'realsense': 'false', 'ultrasound': 'false', 'imu': 'true'})
         out.write(string_urdf_xbot)
         out.close()
 
