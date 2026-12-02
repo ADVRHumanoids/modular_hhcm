@@ -295,6 +295,24 @@ def getInfo():
             mimetype="application/json"
         )
 
+# The GUI offers a module every addon whose type is in the module's `addons`. Types are served per module
+# (`<type>@<module>`), so that an addon listed in the `sensors` of some modules is offered only to them, the others
+# to every module allowing their type. Only the GUI sees these types: it sends back addon names.
+def gui_addon_types(module_header):
+    return [f"{t}@{module_header['name']}" for t in module_header.get('addons', [])]
+
+def gui_addons(resources_manager, addons):
+    owners = {}
+    for name, module in resources_manager.get_available_modules_dict().items():
+        for sensor in module.get('sensors', []):
+            if isinstance(sensor, str):
+                owners.setdefault(sensor, set()).add(name)
+    # one entry per module offering the addon, typed for that module
+    return [{**addon, 'type': f"{addon['type']}@{module['name']}"}
+            for module in resources_manager.get_available_modules()
+            for addon in addons
+            if addon['type'] in module.get('addons', []) and module['name'] in owners.get(addon['name'], {module['name']})]
+
 # Get a list of the available modules
 @app.route(f'{api_base_route}/resources/modules', methods=['GET'])
 def resources_modules_get():
@@ -339,6 +357,8 @@ def resources_modules_get():
                 raise ValueError(f"Illegal value for filter types: expected one of {valid_types} but found '{t}'.")
         if len(filter_types) > 0:
             modules = [el for el in modules if el['type'] in filter_types]
+
+        modules = [{**el, 'addons': gui_addon_types(el)} for el in modules]
 
         # return filtered list
         return Response(
@@ -466,6 +486,8 @@ def resources_addons_get():
                 raise ValueError(f"Illegal value for filter types: expected one of {valid_types} but found '{t}'.")
         if len(filter_types) > 0:
             addons = [el for el in addons if el['type'] in filter_types]
+
+        addons = gui_addons(writer.modular_resources_manager, addons)
 
         # return filtered list
         return Response(
@@ -794,8 +816,12 @@ def getModulesMap(sid:str):
     module_map={}
     for chain in chains:
         for el in chain:
+            # a non-structural hub takes its parent's name: the entry MUST stay the parent's, the module selected by name
+            if el.name in module_map and not getattr(el, 'is_structural', True):
+                continue
             try:
-                module_map[el.name] = ModuleNode.as_dumpable_dict(el.header)
+                header = ModuleNode.as_dumpable_dict(el.header)
+                module_map[el.name] = {**header, 'addons': gui_addon_types(header)}
             except AttributeError as e:
                 continue
     return module_map
