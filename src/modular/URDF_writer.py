@@ -444,7 +444,8 @@ class UrdfWriter:
         for module in modules_list:
 
             module_position = int(module['position'])
-            module['robot_id'] = int(module['robot_id']) if module['robot_id'] != -1 else module_position*(-1)
+            # -1 and 0 mean no id assigned (0 is also base_link's id): use the bus position
+            module['robot_id'] = int(module['robot_id']) if int(module['robot_id']) not in (-1, 0) else module_position*(-1)
             robot_id = module['robot_id']
             active_ports = int(module['active_ports'])
 
