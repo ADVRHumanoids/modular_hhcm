@@ -29,6 +29,11 @@ xbotcore_devices:
       robot_name: *rn
       joint_id_map: *jim
 
+  # drill relay of the PASSIVE_LINK_IO slave, /xbotcore/drill/drill_E/set_active by ec_ros
+  drill_ec:
+    names: [drill_E]
+    thread: nrt_main
+
   joint_gripper_adapter:
     names: []
     thread: rt_main
