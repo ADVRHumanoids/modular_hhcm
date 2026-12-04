@@ -1468,11 +1468,26 @@ class UrdfWriter:
                 except KeyError:
                     pass
 
+        # the removed addons are gone: forget them, so that they are not removed (or counted) again
+        selected_module.addon_elements = []
+
+        # Default addons belong to the module itself: keep them, with the name they were given in add_module,
+        # and add the explicitly requested ones only if they are not already there.
+        addon_specs = list(getattr(selected_module, 'default_addons', []))
+        default_filenames = {spec['addon_filename'] for spec in addon_specs}
         for addon in addons:
+            addon_spec = addon if isinstance(addon, dict) else {'addon_filename': addon}
+            if addon_spec['addon_filename'] not in default_filenames:
+                addon_specs.append(addon_spec)
+
+        for addon_spec in addon_specs:
             try:
-                self.add_addon(addon_filename=addon)
+                self.add_addon(
+                    addon_filename=addon_spec['addon_filename'],
+                    addon_name=addon_spec.get('addon_name'),
+                )
             except FileNotFoundError:
-                self.logger.error(f'Addon {addon} not found, skipping it')
+                self.logger.error(f"Addon {addon_spec['addon_filename']} not found, skipping it")
 
         self.mesh_to_module_map.update({k: selected_module.name for k in selected_module.mesh_names})
 
