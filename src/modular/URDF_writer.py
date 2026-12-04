@@ -394,7 +394,7 @@ class UrdfWriter:
 
         for key, item in modules_dict.items():
 
-            module_position = key
+            module_position = int(item['position'])
 
             try:
                 ordered_chain[module_position - 1] = item
@@ -429,7 +429,8 @@ class UrdfWriter:
         module_params_dict = yaml.safe_load(open(module_params_yaml, 'r'))
 
         # Process the modules described in the json to create the tree
-        modules_dict = yaml.safe_load(json_data)
+        # json_data can be either the raw yaml/json string or the already parsed dict (e.g. from xbot2_cli)
+        modules_dict = json_data if isinstance(json_data, dict) else yaml.safe_load(json_data)
         
         if self.slave_desc_mode is SlaveDescMode.USE_POSITIONS:
             # Sort the modules by position
@@ -443,7 +444,8 @@ class UrdfWriter:
         for module in modules_list:
 
             module_position = int(module['position'])
-            module['robot_id'] = int(module['robot_id']) if module['robot_id'] != -1 else module_position*(-1)
+            # -1 and 0 mean no id assigned (0 is also base_link's id): use the bus position
+            module['robot_id'] = int(module['robot_id']) if int(module['robot_id']) not in (-1, 0) else module_position*(-1)
             robot_id = module['robot_id']
             active_ports = int(module['active_ports'])
 
@@ -3026,7 +3028,8 @@ class UrdfWriter:
         gazebo_out.close()
 
         # write the URDF
-        string_urdf_xbot = self.process_urdf(xacro_mappings={'gazebo_urdf': 'false', 'velodyne': 'false', 'realsense': 'false', 'ultrasound': 'false'})
+        # imu: the IMU link is the frame of the IMU readings (FAST-LIO, the IMU device)
+        string_urdf_xbot = self.process_urdf(xacro_mappings={'gazebo_urdf': 'false', 'velodyne': 'false', 'realsense': 'false', 'ultrasound': 'false', 'imu': 'true'})
         out.write(string_urdf_xbot)
         out.close()
 

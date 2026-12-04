@@ -15,8 +15,6 @@ import sys
 import re
 import argparse
 import subprocess
-import threading
-import atexit
 from configparser import ConfigParser, ExtendedInterpolation
 from typing import TypedDict
 from datetime import datetime, timedelta
@@ -32,58 +30,10 @@ import modular.ModuleNode  as ModuleNode
 from modular.enums import ModuleClass
 
 try:
-    import rclpy
-    from rclpy.executors import MultiThreadedExecutor
-    from rclpy.signals import SignalHandlerOptions
-    rclpy_available = True
+    from xbot2_cli.ecat_context import Context as EcatContext, Arguments as EcatArguments
+    xbot2_cli_available = True
 except ImportError:
-    rclpy_available = False
-
-try:
-    from ec_srvs.srv import GetSlaveInfo
-    ec_srvs_available = True
-except ImportError:
-    ec_srvs_available = False
-
-ros_available = rclpy_available and ec_srvs_available
-
-# Global ROS 2 node state — created lazily, only if discovery is actually used
-_ros_node = None
-_ros_executor = None
-_ros_thread = None
-_ros_lock = threading.Lock()
-
-def get_ros_node():
-    """Return the ROS 2 node, initializing it on the first call.
-    Returns None if ec_srvs / rclpy are not available."""
-    global _ros_node, _ros_executor, _ros_thread
-    if not ros_available:
-        return None
-    with _ros_lock:
-        if _ros_node is None:
-            if not rclpy.ok():
-                rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-            _ros_node = rclpy.create_node('robot_design_studio')
-            _ros_executor = MultiThreadedExecutor()
-            _ros_executor.add_node(_ros_node)
-            _ros_thread = threading.Thread(target=_ros_executor.spin, daemon=True)
-            _ros_thread.start()
-    return _ros_node
-
-def _shutdown_ros_node():
-    global _ros_node, _ros_executor, _ros_thread
-    if not rclpy_available:
-        return
-    if _ros_executor is not None:
-        _ros_executor.shutdown(timeout_sec=2)
-    if _ros_node is not None:
-        _ros_node.destroy_node()
-    if rclpy.ok():
-        rclpy.shutdown()
-    if _ros_thread is not None:
-        _ros_thread.join(timeout=5)
-
-atexit.register(_shutdown_ros_node)
+    xbot2_cli_available = False
 
 
 # get backend version from git
@@ -122,6 +72,7 @@ api_base_route = config.get('MODULAR_API','base_route',fallback='')
 secret_key = config.get('MODULAR_API','secret_key',fallback='secret_key')
 enable_sessions = config.getboolean('MODULAR_API','enable_sessions',fallback=False)
 enable_discovery = config.getboolean('MODULAR_API','enable_discovery',fallback=True)
+ecat_uri = config.get('MODULAR_API','ecat_uri',fallback=None)
 download_on_deploy = config.getboolean('MODULAR_API','download_on_deploy',fallback=False)
 
 import modular
@@ -135,10 +86,11 @@ werkzeug_logger.setLevel(logging.INFO if args.verbose else logging.ERROR)
 if args.verbose:
     logger.debug('Starting server')
 
-if not rclpy_available:
-    logger.warning('rclpy not found: ROS 2 is not installed. Discovery mode will be unavailable.')
-elif not ec_srvs_available:
-    logger.warning('ec_srvs not found: EtherCAT services package is missing. Discovery mode will be unavailable.')
+if not xbot2_cli_available:
+    logger.warning('xbot2_cli not found: EtherCAT client package is missing. Discovery mode will be unavailable.')
+
+# EtherCAT client context, uri=None falls back to the one stored by `ecat config uri` (default: localhost:5555)
+ecat_context = EcatContext(uri=ecat_uri) if xbot2_cli_available else None
 
 
 template_folder='modular_frontend'
@@ -343,6 +295,24 @@ def getInfo():
             mimetype="application/json"
         )
 
+# The GUI offers a module every addon whose type is in the module's `addons`. Types are served per module
+# (`<type>@<module>`), so that an addon listed in the `sensors` of some modules is offered only to them, the others
+# to every module allowing their type. Only the GUI sees these types: it sends back addon names.
+def gui_addon_types(module_header):
+    return [f"{t}@{module_header['name']}" for t in module_header.get('addons', [])]
+
+def gui_addons(resources_manager, addons):
+    owners = {}
+    for name, module in resources_manager.get_available_modules_dict().items():
+        for sensor in module.get('sensors', []):
+            if isinstance(sensor, str):
+                owners.setdefault(sensor, set()).add(name)
+    # one entry per module offering the addon, typed for that module
+    return [{**addon, 'type': f"{addon['type']}@{module['name']}"}
+            for module in resources_manager.get_available_modules()
+            for addon in addons
+            if addon['type'] in module.get('addons', []) and module['name'] in owners.get(addon['name'], {module['name']})]
+
 # Get a list of the available modules
 @app.route(f'{api_base_route}/resources/modules', methods=['GET'])
 def resources_modules_get():
@@ -387,6 +357,8 @@ def resources_modules_get():
                 raise ValueError(f"Illegal value for filter types: expected one of {valid_types} but found '{t}'.")
         if len(filter_types) > 0:
             modules = [el for el in modules if el['type'] in filter_types]
+
+        modules = [{**el, 'addons': gui_addon_types(el)} for el in modules]
 
         # return filtered list
         return Response(
@@ -514,6 +486,8 @@ def resources_addons_get():
                 raise ValueError(f"Illegal value for filter types: expected one of {valid_types} but found '{t}'.")
         if len(filter_types) > 0:
             addons = [el for el in addons if el['type'] in filter_types]
+
+        addons = gui_addons(writer.modular_resources_manager, addons)
 
         # return filtered list
         return Response(
@@ -764,7 +738,11 @@ def get_resources_meshes_file(path):
 
     resources_paths = []
     for res_path in writer.resource_finder.resources_paths:
-        resources_paths += [writer.resource_finder.find_resource_absolute_path('', res_path)]
+        try:
+            resources_paths += [writer.resource_finder.find_resource_absolute_path('', res_path)]
+        except RuntimeError:
+            # External resource not installed (e.g. dagana_urdf): its meshes cannot be served.
+            continue
 
     for res_path in resources_paths:
         try:
@@ -773,7 +751,7 @@ def get_resources_meshes_file(path):
             continue
     abort(404)
 
-# send a request to the poller thread to get ECat topology and synchronize with hardware
+# send a request to the EtherCAT master to get ECat topology and synchronize with hardware
 @app.route(f'{api_base_route}/model/urdf', methods=['PUT'])
 def generateUrdfModelFromHardware():
     if not enable_discovery:
@@ -782,8 +760,6 @@ def generateUrdfModelFromHardware():
             status=409,
             mimetype="application/json"
         )
-
-    srv_name = '/ec_client/get_slaves_description'
 
     sid = session.get('session_id') if enable_sessions else 'default'
     if sid not in sessions:
@@ -799,30 +775,20 @@ def generateUrdfModelFromHardware():
             mimetype="application/json"
     )
 
-    if not ros_available:
+    if not xbot2_cli_available:
         return Response(
-            response=json.dumps({"message": 'ec_srvs package not available, cannot contact hardware.'}),
+            response=json.dumps({"message": 'xbot2_cli package not available, cannot contact hardware.'}),
             status=503,
             mimetype="application/json"
         )
 
     try:
-        node = get_ros_node()
-        client = node.create_client(GetSlaveInfo, srv_name) # pylint: disable=undefined-variable
+        # same as `ecat describe`, without printing the table
+        reply = ecat_context.get_slave_description(EcatArguments(), verbose=False)
 
-        if not client.wait_for_service(timeout_sec=5.0):
-            raise Exception(f"Service '{srv_name}' not available after 5 s")
+        if not reply:
+            raise Exception("No slave description received from the EtherCAT master")
 
-        future = client.call_async(GetSlaveInfo.Request()) # pylint: disable=undefined-variable
-        done_event = threading.Event()
-        future.add_done_callback(lambda _: done_event.set())
-        if not done_event.wait(timeout=10.0):
-            raise Exception("Service call timed out after 10 s")
-
-        if future.result() is None:
-            raise Exception("Service call returned no result")
-
-        reply = future.result().cmd_info.msg
         app.logger.debug("Exit")
 
         writer = get_writer(sid)
@@ -850,8 +816,12 @@ def getModulesMap(sid:str):
     module_map={}
     for chain in chains:
         for el in chain:
+            # a non-structural hub takes its parent's name: the entry MUST stay the parent's, the module selected by name
+            if el.name in module_map and not getattr(el, 'is_structural', True):
+                continue
             try:
-                module_map[el.name] = ModuleNode.as_dumpable_dict(el.header)
+                header = ModuleNode.as_dumpable_dict(el.header)
+                module_map[el.name] = {**header, 'addons': gui_addon_types(header)}
             except AttributeError as e:
                 continue
     return module_map
@@ -896,7 +866,10 @@ def getModelModules():
         if len(ids)==0:
             filtered_module_map = module_map  # if no ids are provided, return all modules
         else:
-            filtered_module_map = {key: module_map[key] for key in ids}  # filter modules by ids
+            # ids can be meshes or connectors of a module (e.g. mobile_base_con1): mapped to it as in
+            # select_module_from_name
+            mesh_to_module = get_writer(sid).mesh_to_module_map
+            filtered_module_map = {key: module_map[mesh_to_module.get(key, key)] for key in ids}
 
         return Response(
             response=json.dumps(filtered_module_map),

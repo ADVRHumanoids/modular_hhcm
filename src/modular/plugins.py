@@ -614,7 +614,7 @@ class XBot2Plugin(Plugin):
             except yaml.YAMLError as exc:
                 self.urdf_writer.print(exc)
 
-        self.urdf_writer.print(hal_config['xbotcore_devices']['joint_ec']['params'].items())
+        self.urdf_writer.print(hal_config['xbotcore_devices']['joint_ec_advrf']['params'].items())
         ids = []
         i = 0
         for joints_chain in self.urdf_writer.listofchains:
@@ -629,7 +629,7 @@ class XBot2Plugin(Plugin):
                         mod_id = str(i)
                     ids.append(mod_id)
         ignore_id = OrderedDict({'ignore_id': {'type': 'vector<int>', 'value': ids}})
-        hal_config['xbotcore_devices']['joint_ec']['params'].update(ignore_id)
+        hal_config['xbotcore_devices']['joint_ec_advrf']['params'].update(ignore_id)
 
         #joint_gripper_adapter
         i = 0
@@ -719,13 +719,13 @@ class XBot2Plugin(Plugin):
                         del value.max_current_A
 
                     impd4_joint_config[key] = copy.deepcopy(value)
-                    impd4_joint_config[key].control_mode = 'D4_impedance_ctrl'
+                    impd4_joint_config[key].control_mode = 'impedance'
                     if hasattr(impd4_joint_config[key], 'pid'):
                         if hasattr(impd4_joint_config[key].pid, 'position'):
                             del impd4_joint_config[key].pid.position
 
                     pos3b_joint_config[key] = copy.deepcopy(value)
-                    pos3b_joint_config[key].control_mode = '3B_motor_pos_ctrl'
+                    pos3b_joint_config[key].control_mode = 'position'
                     if hasattr(pos3b_joint_config[key], 'pid'):
                         if hasattr(pos3b_joint_config[key].pid, 'impedance'):
                             del pos3b_joint_config[key].pid.impedance
@@ -753,10 +753,10 @@ class XBot2Plugin(Plugin):
                         del value.max_current_A
 
                     impd4_joint_config[key] = copy.deepcopy(value)
-                    impd4_joint_config[key].control_mode = '71_motor_vel_ctrl'
+                    impd4_joint_config[key].control_mode = 'velocity'
 
                     pos3b_joint_config[key] = copy.deepcopy(value)
-                    pos3b_joint_config[key].control_mode = '71_motor_vel_ctrl'
+                    pos3b_joint_config[key].control_mode = 'velocity'
 
                     idle_joint_config[key] = copy.deepcopy(value)
                     idle_joint_config[key].control_mode = 'idle'
