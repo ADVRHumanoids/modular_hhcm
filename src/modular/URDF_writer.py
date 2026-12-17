@@ -936,6 +936,29 @@ class UrdfWriter:
         self.add_sensor_name("imu/" + variant_name, imu_link_name)
         return [imu_name]
 
+    def add_profilometer(self, xyz_offset=[0.0, 0.0, 0.0],
+                         rpy_offset=[0.0, 0.0, 0.0],
+                         profilometer_name: str | None = None,
+                         parent_name: str | None = None,
+                         variant: str | None = None):
+        """Add the reference frame of a laser profilometer (no simulation for now)."""
+        _ = variant  # reserved for future profilometer-specific specializations
+        profilometer_name = profilometer_name or ('profilometer' + self.parent_module.tag)
+        parent_name = parent_name or self.parent_module.name
+        ET.SubElement(self.root,
+                      "xacro:include",
+                      filename="${MODULAR_PATH}/modular_data/urdf/concert.sensors.urdf.xacro")
+        et = ET.SubElement(self.root,
+                           "xacro:add_profilometer",
+                           name=profilometer_name,
+                           parent_name=parent_name)
+        ET.SubElement(et,
+                      "origin",
+                      xyz=" ".join([str(x) for x in xyz_offset]),
+                      rpy=" ".join([str(x) for x in rpy_offset]))
+        self.add_sensor_name('profilometer', profilometer_name + "_link")
+        return [profilometer_name]
+
     def add_velodyne(self, xyz_offset=[0.0, 0.0, 0.0], 
                      rpy_offset=[0.0, 0.0, 0.0], 
                      lidar_name: str | None = None,

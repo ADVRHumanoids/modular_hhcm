@@ -354,6 +354,16 @@
 
 </xacro:macro>
 
+<!-- Add a laser profilometer. It is not simulated: only its reference frame is added -->
+<xacro:macro name="add_profilometer" params="name:=profilometer parent_name:=base_link *origin">
+    <joint name="${name}_joint" type="fixed">
+        <xacro:insert_block name="origin" />
+        <parent link="${parent_name}"/>
+        <child link="${name}_link"/>
+    </joint>
+    <link name="${name}_link"/>
+</xacro:macro>
+
 <!-- Macro for adding ultrasound sensor in Gazebo Sim (ROS2) -->
 <xacro:macro name="add_ultrasound_gazebo" params="name topic">
     <gazebo reference="${name}">
@@ -395,51 +405,57 @@
 
 <!-- Not used: point cloud is wrongly rotated. We use the macro from realsense_gazebo_description -->
 <!-- ============================================================ -->
-<!-- Macro for Gazebo rgbd camera emulating a RealSense D435i -->
+<!-- Macro for Gazebo rgbd camera roughly emulating a RealSense D435i -->
 <!-- ============================================================ -->
 <xacro:macro name="add_rgbd_camera" params="name parent_name *origin publish_tf gazebo_urdf">
 
-    <!-- Camera body link -->
-    <link name="${name}_bottom_screw_frame"/>
-
+    <!-- ========================================== -->
+    <!-- This camera is a drop-in replacement for the RealSense D435 -->
+    <!-- If you need a more accurate simulation, use the realsense_gazebo_description package. -->
+    <!-- ========================================== -->
+    
     <!-- Joint to parent -->
     <joint name="${name}_joint" type="fixed">
         <xacro:insert_block name="origin"/>
         <parent link="${parent_name}"/>
         <child link="${name}_bottom_screw_frame"/>
     </joint>
+    
+    <!-- Camera body link -->
+    <link name="${name}_bottom_screw_frame"/>
+
+    <joint name="${name}_link_joint" type="fixed">
+        <!-- D435/D435i nominal mount: bottom screw frame to camera link. -->
+        <origin xyz="0.0106 0.0175 0.0125" rpy="0 0 0"/>
+        <parent link="${name}_bottom_screw_frame"/>
+        <child link="${name}_link"/>
+    </joint>
+
+    <!-- Camera link (sensor reference frame) -->
+    <link name="${name}_link">
+        <visual>
+            <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.025 0.090 0.025"/>
+            </geometry>
+            <material name="gray">
+                <color rgba="0.5 0.5 0.5 1"/>
+            </material>
+        </visual>
+        <collision>
+            <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.02505 0.090 0.025"/>
+            </geometry>
+        </collision>
+        <inertial>
+            <mass value="0.072"/>
+            <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+        </inertial>
+    </link>
 
     <xacro:if value="${publish_tf}">
-
-        <!-- Camera link (sensor reference frame) -->
-        <link name="${name}_link">
-            <visual>
-                <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.025 0.090 0.025"/>
-                </geometry>
-                <material name="gray">
-                    <color rgba="0.5 0.5 0.5 1"/>
-                </material>
-            </visual>
-            <collision>
-                <origin xyz="0 -0.0175 0" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.02505 0.090 0.025"/>
-                </geometry>
-            </collision>
-            <inertial>
-                <mass value="0.072"/>
-                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
-            </inertial>
-        </link>
-
-        <joint name="${name}_link_joint" type="fixed">
-            <origin xyz="0 0.0175 0.0125" rpy="0 0 0"/>
-            <parent link="${name}_bottom_screw_frame"/>
-            <child link="${name}_link"/>
-        </joint>
-
+    
         <!-- Depth frame -->
         <link name="${name}_depth_frame"/>
         <joint name="${name}_depth_joint" type="fixed">
@@ -460,7 +476,7 @@
         <link name="${name}_color_frame"/>
         <joint name="${name}_color_joint" type="fixed">
             <origin xyz="0 0.015 0" rpy="0 0 0"/>
-            <parent link="${name}_depth_frame"/>
+            <parent link="${name}_link"/>
             <child link="${name}_color_frame"/>
         </joint>
 
@@ -472,44 +488,44 @@
             <child link="${name}_color_optical_frame"/>
         </joint>
 
-        <!-- Left IR frame -->
-        <link name="${name}_left_ir_frame"/>
-        <joint name="${name}_left_ir_joint" type="fixed">
+        <!-- Infrared 1 frame -->
+        <link name="${name}_infra1_frame"/>
+        <joint name="${name}_infra1_joint" type="fixed">
             <origin xyz="0 0 0" rpy="0 0 0"/>
-            <parent link="${name}_depth_frame"/>
-            <child link="${name}_left_ir_frame"/>
+            <parent link="${name}_link"/>
+            <child link="${name}_infra1_frame"/>
         </joint>
 
-        <!-- Left IR optical frame -->
-        <link name="${name}_left_ir_optical_frame"/>
-        <joint name="${name}_left_ir_optical_joint" type="fixed">
+        <!-- Infrared 1 optical frame -->
+        <link name="${name}_infra1_optical_frame"/>
+        <joint name="${name}_infra1_optical_joint" type="fixed">
             <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
-            <parent link="${name}_left_ir_frame"/>
-            <child link="${name}_left_ir_optical_frame"/>
+            <parent link="${name}_infra1_frame"/>
+            <child link="${name}_infra1_optical_frame"/>
         </joint>
 
-        <!-- Right IR frame -->
-        <link name="${name}_right_ir_frame"/>
-        <joint name="${name}_right_ir_joint" type="fixed">
+        <!-- Infrared 2 frame -->
+        <link name="${name}_infra2_frame"/>
+        <joint name="${name}_infra2_joint" type="fixed">
             <origin xyz="0 -0.050 0" rpy="0 0 0"/>
-            <parent link="${name}_depth_frame"/>
-            <child link="${name}_right_ir_frame"/>
+            <parent link="${name}_link"/>
+            <child link="${name}_infra2_frame"/>
         </joint>
 
-        <!-- Right IR optical frame -->
-        <link name="${name}_right_ir_optical_frame"/>
-        <joint name="${name}_right_ir_optical_joint" type="fixed">
+        <!-- Infrared 2 optical frame -->
+        <link name="${name}_infra2_optical_frame"/>
+        <joint name="${name}_infra2_optical_joint" type="fixed">
             <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
-            <parent link="${name}_right_ir_frame"/>
-            <child link="${name}_right_ir_optical_frame"/>
+            <parent link="${name}_infra2_frame"/>
+            <child link="${name}_infra2_optical_frame"/>
         </joint>
 
-        <!-- ========================================== -->
-        <!-- NATIVE GAZEBO RGBD CAMERA - REAL RENDERING -->
-        <!-- Uses rgbd_camera type for combined RGB+Depth -->
-        <!-- Topics: /{name}/image, /{name}/depth_image, /{name}/points -->
-        <!-- ========================================== -->
         <xacro:if value="${gazebo_urdf}">
+            <!-- ========================================== -->
+            <!-- NATIVE GAZEBO RGBD CAMERA - REAL RENDERING -->
+            <!-- Uses rgbd_camera type for combined RGB+Depth -->
+            <!-- Topics: /{name}/image, /{name}/depth_image, /{name}/points -->
+            <!-- ========================================== -->
             <gazebo reference="${name}_link">
                 
                 <!-- RGBD Camera (combined RGB + Depth + PointCloud) -->
